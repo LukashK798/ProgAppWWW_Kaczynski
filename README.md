@@ -1,46 +1,35 @@
-# Laboratorium 6: PHP i baza danych w prostym CMS (wersja v1.5)
+# Lab 7 – panel administracyjny CMS (v1.6)
 
-## Odtworzenie środowiska
+Panel do dodawania, edycji i usuwania podstron w tabeli `page_list` (baza `moja_strona`).
+Publiczny widok nadal działa pod adresami `index.php?idp=alias`.
 
-1. Włączam Apache i MySQL w XAMPP, a folder lab6 kopiuję do htdocs.
-2. W phpMyAdmin importuję sql/schema.sql, a potem sql/seed.sql.
-3. Tworzę użytkownika tylko do odczytu:
-   CREATE USER 'cms_odczyt'@'localhost' IDENTIFIED BY 'MOJE_HASLO';
-   GRANT SELECT ON moja_strona.page_list TO 'cms_odczyt'@'localhost';
-4. Kopiuję cfg.example.php do cfg.php i wpisuję użytkownika oraz hasło.
-5. Otwieram http://localhost/lab6/index.php.
+## Wymagania
 
-Plik cfg.php jest w .gitignore i nie trafia do repozytorium.
+- XAMPP (Apache, MySQL, PHP 8)
+- Composer
 
-## Pseudokod odczytu strony
+## Odtworzenie projektu
 
-odczytaj idp z $_GET (brak lub pusty -> glowna)
-połącz się z bazą (PDO)
-pobierz menu: rekordy ze status = 1, ORDER BY id
-idp nie jest tekstem albo nie pasuje do formatu aliasu (1-20 znaków a-z, 0-9, -) -> 404
-pobierz rekord przez prepare i execute z parametrem :alias (status = 1, LIMIT 1)
-brak rekordu (nieznany alias lub szkic) -> 404
-wyjątek bazy -> zapis do logu, 500 i ogólny komunikat
-ustaw kod HTTP przed HTML i wypisz szablon: menu, main, stopka
+1. Skopiuj katalog `lab7` do `htdocs`.
+2. W phpMyAdmin utwórz bazę `moja_strona` (utf8mb4) i zaimportuj plik SQL z repozytorium.
+3. Sprawdź, że kolumna `alias` w `page_list` ma indeks UNIQUE (`uq_alias`).
+4. Skopiuj `cfg.example.php` do `cfg.php` i wpisz dane konta tylko do odczytu.
+5. Skopiuj `admin/cfg_admin.example.php` do `admin/cfg_admin.php`. Wpisz tam login administratora, skrót hasła wygenerowany przez `password_hash($haslo, PASSWORD_DEFAULT)` oraz dane osobnego konta bazy z prawami SELECT, INSERT, UPDATE, DELETE tylko do `page_list`.
+6. W katalogu `lab7` uruchom `composer install`.
+7. Otwórz `http://localhost/lab7/admin/admin.php`.
 
-## Wyjaśnienia
+Pliki `cfg.php` i `admin/cfg_admin.php` są wykluczone z Git (`.gitignore`). Hasła i skrótów nie ma w repozytorium.
 
-- id to trwały numer rekordu, a alias to tekst z adresu, np. filmy, który można zmienić.
-- Alias trafia do zapytania jako parametr :alias, a SQL nie jest sklejany z $_GET, więc ' OR 1=1-- to zwykła wartość.
-- 404 oznacza brak lub nieopublikowaną stronę. 500 oznacza awarię serwera, a szczegóły są tylko w logu.
+## Pseudokod zapisu (dodanie, edycja, usunięcie)
 
-## Wyniki prób
-
-| Próba | Oczekiwany wynik | Rzeczywisty wynik |
-|---|---|---|
-| Odczyt i zmiana treści | Strona główna (200); zmiana w bazie widoczna po odświeżeniu | Zgodne |
-| Nowa strona i menu | Link w menu, strona działa, aktywny link oznaczony | Zgodne |
-| Szkic i publikacja | Status 0: brak w menu i 404; status 1: widoczna; duplikat aliasu odrzucony | Zgodne |
-| Błędne dane w adresie | Nieznany alias, tablica, ../cfg.php i ' OR 1=1-- dają 404 bez ostrzeżeń | Zgodne |
-| Awaria bazy | Błędny port: 500 bez szczegółów, przyczyna w logu; po poprawce działa | Zgodne |
-| Funkcje po migracji | Style, obrazy, animacje, AJAX, filmy; katalog POST 303, GET 200 | Zgodne |
-| Odtworzenie środowiska | Pusta baza, import i konfiguracja, polskie znaki poprawne | Zgodne |
-
-## Punkt wyjścia do kolejnego laboratorium
-
-Działa odczyt z page_list, konfiguracja PDO, showpage.php i szkielet admin/admin.php. Katalog produktów nadal korzysta z includes/produkty.php.
+1. Start sesji (przed jakimkolwiek HTML).
+2. Jeśli metoda to POST:
+3. Jeśli brak `$_SESSION['admin_zalogowany']`: odpowiedź 403 i koniec. W tym miejscu serwer sprawdza uprawnienia.
+4. Jeśli token CSRF nie jest tekstem lub `hash_equals()` zwraca fałsz: odpowiedź 403 i koniec.
+5. Sprawdź typy i zakres pól (id, tytuł, alias, treść, checkbox). Błąd daje 400.
+6. Oczyść HTML przez HTML Purifier.
+7. Jeśli operacja usuwa lub wyłącza stronę `glowna`: odpowiedź 409.
+8. Wykonaj zapytanie PDO przez `prepare()` i `execute()`. UPDATE i DELETE używają `WHERE id = :id`.
+9. Brak rekordu daje 404, powtórzony alias 409, awaria bazy 500 (szczegóły tylko w logu).
+10. Sukces: przekierowanie 303 i `exit`.
+11. Jeśli metoda to GET: tylko odczyt danych i wyświetlenie listy lub formularza.

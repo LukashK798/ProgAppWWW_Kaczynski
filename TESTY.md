@@ -1,11 +1,14 @@
-# Testy – Laboratorium 6
+## Testy
 
-Przeglądarka: Brave. Serwer: XAMPP, http://localhost/lab6/index.php. Kody sprawdzałem w panelu Network.
+Dane testowe: aliasy `test`, `abc`, `html`. Statusy HTTP sprawdzone w panelu Network przeglądarki, skutki w phpMyAdmin.
 
-1. **Odczyt i zmiana treści:** index.php i ?idp= dały 200. Zmiana treści w phpMyAdmin była widoczna po odświeżeniu. Wynik: zgodny.
-2. **Nowa strona i menu:** nowy rekord pojawił się w menu i działał, aktywny link był oznaczony. Wynik: zgodny.
-3. **Szkic i publikacja:** status 0 dał 404 i brak w menu, status 1 pokazał stronę. Duplikat aliasu baza odrzuciła. Wynik: zgodny.
-4. **Błędne dane w adresie:** ?idp=nieznana, ?idp[]=filmy, ?idp=../cfg.php i ?idp=' OR 1=1-- dały 404 bez ostrzeżeń PHP. Wynik: zgodny.
-5. **Awaria bazy:** port 3307 dał 500 z ogólnym komunikatem, a przyczyna była w logu Apache. Po powrocie do 3306 strona działała. Wynik: zgodny.
-6. **Funkcje po migracji:** style, obrazy, animacje, AJAX i filmy działały. Katalog: POST 303, potem GET 200. Wynik: zgodny.
-7. **Odtworzenie środowiska:** pusta baza, import schematu i danych, cfg.php z cfg.example.php. Strona działała z polskimi znakami. Wynik: zgodny.
+| Próba | Kroki | Oczekiwany wynik | Rzeczywisty wynik |
+|---|---|---|---|
+| Dostęp do panelu | Wylogowanie i wejście na link edycji; `curl -X POST -d "id=1&tytul=x"` na `admin.php` | Formularz logowania; POST bez sesji daje 403, baza bez zmian | Zgodny: formularz logowania, 403 „Brak dostępu”, rekord id=1 bez zmian |
+| Logowanie i sesja | Złe hasło; poprawne hasło; wylogowanie; wybór produktu w lab4 | Formularz z komunikatem; zmiana `PHPSESSID` po zalogowaniu; po wylogowaniu zapis zablokowany; wybór z lab4 zachowany | Zgodny. Ciasteczko ma HttpOnly i SameSite=Lax |
+| Dodanie i publikacja | Dodanie szkicu `test`; publikacja; powtórzenie aliasu | Szkic niepubliczny; po publikacji działa adres i menu; duplikat 409 bez rekordu | Zgodny. Duplikat: 409, jeden rekord `test` |
+| Edycja i odświeżenie | Zmiana tytułu i treści; odświeżenie F5; zapis bez zmian | Id i alias bez zmian; POST 303, potem GET 200; F5 nie powtarza operacji; zapis bez zmian jest sukcesem | Zgodny: POST 303, GET 200 |
+| Usuwanie i strona główna | Anulowanie; potwierdzone usunięcie `test`; usunięcie `glowna` | Anulowanie nie usuwa; usunięty tylko wskazany rekord; `glowna` daje 409 | Zgodny. `glowna` zostaje, komunikat o braku możliwości usunięcia |
+| Walidacja i token CSRF | Pusty tytuł; alias `ABC!`; `id=0`; `id[]=1`; `id=9999`; zmieniony token | 400; 400; 400; 400; 404; 403; dane bez zmian | Zgodny: 400, 400, 400, 400, 404, 403, baza bez zmian |
+| Treść HTML i stare funkcje | Wstawienie `<script>`, `onclick`, zamknięcia `textarea` | Kod się nie uruchamia; polskie znaki, filmy, AJAX i katalog z sesją działają | Zgodny: brak alertów w panelu i na stronie, polskie znaki zachowane |
+| Awaria połączenia panelu | Błędny port w `cfg_admin.php`; potem przywrócenie | 500 bez szczegółów technicznych; publiczny odczyt działa | Zgodny: 500 bez szczegółów; strona publiczna działała; port przywrócony |
