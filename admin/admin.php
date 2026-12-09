@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
+
 ob_start();
+
 
 session_set_cookie_params([
     'httponly' => true,
@@ -10,17 +12,30 @@ session_set_cookie_params([
 ]);
 session_start();
 
+
 require __DIR__ . '/cfg_admin.php';
 require __DIR__ . '/../vendor/autoload.php';
+
+
+$pdoAuth = null;
+try {
+    require __DIR__ . '/../cfg_auth.php';
+} catch (PDOException $e) {
+    error_log('Blad polaczenia auth: ' . $e->getMessage());
+    $pdoAuth = null;
+}
+
 
 if (empty($_SESSION['csrf_admin']) || !is_string($_SESSION['csrf_admin'])) {
     $_SESSION['csrf_admin'] = bin2hex(random_bytes(32));
 }
 
+
 function e(string $tekst): string
 {
     return htmlspecialchars($tekst, ENT_QUOTES, 'UTF-8');
 }
+
 
 function Odmow(int $kod, string $tekst): never
 {
@@ -30,16 +45,71 @@ function Odmow(int $kod, string $tekst): never
     exit;
 }
 
+
 function TokenPoprawny(): bool
 {
     $t = $_POST['csrf'] ?? null;
     return is_string($t) && hash_equals($_SESSION['csrf_admin'], $t);
 }
 
+
+function PolaczenieAuth(): PDO
+{
+    global $pdoAuth;
+    if (!$pdoAuth instanceof PDO) {
+        throw new PDOException('Brak polaczenia auth');
+    }
+    return $pdoAuth;
+}
+
+
+function WyczyscLogowanie(): void
+{
+    unset($_SESSION['admin_zalogowany'], $_SESSION['admin_id'], $_SESSION['admin_wersja']);
+    $_SESSION['csrf_admin'] = bin2hex(random_bytes(32));
+}
+
+
 function Zalogowany(): bool
 {
-    return ($_SESSION['admin_zalogowany'] ?? false) === true;
+    static $wynik = null;
+    if ($wynik !== null) {
+        return $wynik;
+    }
+
+
+    if (($_SESSION['admin_zalogowany'] ?? false) !== true) {
+        return $wynik = false;
+    }
+
+
+    $id = $_SESSION['admin_id'] ?? null;
+    $wersja = $_SESSION['admin_wersja'] ?? null;
+    if (!is_int($id) || !is_int($wersja)) {
+        WyczyscLogowanie();
+        return $wynik = false;
+    }
+
+
+    try {
+        $stmt = PolaczenieAuth()->prepare('SELECT session_version FROM admin_accounts WHERE id = :id');
+        $stmt->execute([':id' => $id]);
+        $w = $stmt->fetchColumn();
+    } catch (PDOException $e) {
+        error_log($e->getMessage());
+        return $wynik = false;
+    }
+
+
+    if ($w === false || (int) $w !== $wersja) {
+        WyczyscLogowanie();
+        return $wynik = false;
+    }
+
+
+    return $wynik = true;
 }
+
 
 function WalidujId(mixed $v): ?int
 {
@@ -49,6 +119,7 @@ function WalidujId(mixed $v): ?int
     $i = (int) $v;
     return $i > 0 ? $i : null;
 }
+
 
 function OczyscHtml(string $html): string
 {
@@ -66,11 +137,13 @@ function OczyscHtml(string $html): string
     return (new HTMLPurifier($c))->purify($html);
 }
 
+
 function WalidujDaneStrony(): array
 {
     $tytul = $_POST['tytul'] ?? null;
     $tresc = $_POST['tresc'] ?? null;
     $opub  = $_POST['opublikowana'] ?? '0';
+
 
     if (!is_string($tytul) || !is_string($tresc)) {
         Odmow(400, 'Błędne dane');
@@ -79,19 +152,23 @@ function WalidujDaneStrony(): array
         Odmow(400, 'Błędne dane');
     }
 
+
     $tytul = trim($tytul);
     $dlugosc = mb_strlen($tytul, 'UTF-8');
     if ($dlugosc < 1 || $dlugosc > 255) {
         Odmow(400, 'Błędne dane');
     }
 
+
     $tresc = OczyscHtml($tresc);
     if (trim($tresc) === '' || strlen($tresc) > 60000) {
         Odmow(400, 'Błędne dane');
     }
 
+
     return [$tytul, $tresc, (int) $opub];
 }
+
 
 function PobierzStrone(PDO $pdo, int $id): ?array
 {
@@ -100,6 +177,7 @@ function PobierzStrone(PDO $pdo, int $id): ?array
     $w = $stmt->fetch(PDO::FETCH_ASSOC);
     return $w === false ? null : $w;
 }
+
 
 function FormularzLogowania(string $komunikat = ''): void
 {
@@ -114,20 +192,25 @@ function FormularzLogowania(string $komunikat = ''): void
     echo '<label for="haslo">Hasło</label>';
     echo '<input type="password" id="haslo" name="haslo" required>';
     echo '<button type="submit">Zaloguj</button>';
+    echo '<p><a href="../reset_hasla.php">Nie pamiętam hasła</a></p>';
     echo '</form>';
 }
+
 
 function ListaPodstron(PDO $pdo): void
 {
     $stmt = $pdo->query('SELECT id, alias, page_title, status FROM page_list ORDER BY id');
 
+
     echo '<p><a href="admin.php?akcja=nowa">Nowa podstrona</a></p>';
     echo '<table class="tabela">';
     echo '<thead><tr><th>ID</th><th>Alias</th><th>Tytuł</th><th>Status</th><th>Akcje</th></tr></thead><tbody>';
 
+
     while ($w = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $id     = (int) $w['id'];
         $status = ((int) $w['status'] === 1) ? 'opublikowana' : 'szkic';
+
 
         echo '<tr>';
         echo '<td>' . $id . '</td>';
@@ -139,15 +222,19 @@ function ListaPodstron(PDO $pdo): void
         echo '</tr>';
     }
 
+
     echo '</tbody></table>';
 }
+
 
 function FormularzStrony(array $r, bool $nowa): void
 {
     $checked = ((int) $r['status'] === 1) ? ' checked' : '';
 
+
     echo '<form method="post" action="admin.php" class="formularz">';
     echo '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf_admin']) . '">';
+
 
     if ($nowa) {
         echo '<input type="hidden" name="akcja" value="nowa">';
@@ -159,19 +246,24 @@ function FormularzStrony(array $r, bool $nowa): void
         echo '<p>Alias: <strong>' . e($r['alias']) . '</strong></p>';
     }
 
+
     echo '<label for="tytul">Tytuł</label>';
     echo '<input type="text" id="tytul" name="tytul" maxlength="255" required value="' . e($r['page_title']) . '">';
+
 
     echo '<label for="tresc">Treść HTML</label>';
     echo '<textarea id="tresc" name="tresc" rows="15" required>' . e($r['page_content']) . '</textarea>';
 
+
     echo '<label for="opublikowana">Opublikowana</label>';
     echo '<input type="checkbox" id="opublikowana" name="opublikowana" value="1"' . $checked . '>';
+
 
     echo '<button type="submit">Zapisz</button> ';
     echo '<a href="admin.php">Anuluj</a>';
     echo '</form>';
 }
+
 
 function EdytujPodstrone(PDO $pdo): void
 {
@@ -182,6 +274,7 @@ function EdytujPodstrone(PDO $pdo): void
         }
         [$tytul, $tresc, $status] = WalidujDaneStrony();
 
+
         $r = PobierzStrone($pdo, $id);
         if ($r === null) {
             Odmow(404, 'Nie znaleziono');
@@ -189,6 +282,7 @@ function EdytujPodstrone(PDO $pdo): void
         if ($r['alias'] === 'glowna' && $status !== 1) {
             Odmow(409, 'Strony głównej nie można wyłączyć');
         }
+
 
         $stmt = $pdo->prepare(
             'UPDATE page_list SET page_title = :tytul, page_content = :tresc, status = :status WHERE id = :id'
@@ -200,9 +294,11 @@ function EdytujPodstrone(PDO $pdo): void
             ':id'     => $id,
         ]);
 
+
         header('Location: admin.php?msg=zapisano', true, 303);
         exit;
     }
+
 
     $id = WalidujId($_GET['id'] ?? null);
     if ($id === null) {
@@ -215,6 +311,7 @@ function EdytujPodstrone(PDO $pdo): void
     FormularzStrony($r, false);
 }
 
+
 function DodajNowaPodstrone(PDO $pdo): void
 {
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -223,6 +320,7 @@ function DodajNowaPodstrone(PDO $pdo): void
             Odmow(400, 'Błędne dane');
         }
         [$tytul, $tresc, $status] = WalidujDaneStrony();
+
 
         try {
             $stmt = $pdo->prepare(
@@ -241,12 +339,15 @@ function DodajNowaPodstrone(PDO $pdo): void
             throw $e;
         }
 
+
         header('Location: admin.php?msg=dodano', true, 303);
         exit;
     }
 
+
     FormularzStrony(['id' => 0, 'alias' => '', 'page_title' => '', 'page_content' => '', 'status' => 0], true);
 }
+
 
 function UsunPodstrone(PDO $pdo): void
 {
@@ -263,12 +364,15 @@ function UsunPodstrone(PDO $pdo): void
             Odmow(409, 'Strony głównej nie można usunąć');
         }
 
+
         $stmt = $pdo->prepare('DELETE FROM page_list WHERE id = :id');
         $stmt->execute([':id' => $id]);
+
 
         header('Location: admin.php?msg=usunieto', true, 303);
         exit;
     }
+
 
     $id = WalidujId($_GET['id'] ?? null);
     if ($id === null) {
@@ -278,6 +382,7 @@ function UsunPodstrone(PDO $pdo): void
     if ($r === null) {
         Odmow(404, 'Nie znaleziono');
     }
+
 
     echo '<form method="post" action="admin.php" class="formularz">';
     echo '<input type="hidden" name="csrf" value="' . e($_SESSION['csrf_admin']) . '">';
@@ -289,29 +394,49 @@ function UsunPodstrone(PDO $pdo): void
     echo '</form>';
 }
 
+
 $komunikat = '';
+
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!TokenPoprawny()) {
         Odmow(403, 'Brak dostępu');
     }
 
+
     $akcja = $_POST['akcja'] ?? null;
     if (!is_string($akcja) || !in_array($akcja, ['login', 'logout', 'edytuj', 'nowa', 'usun'], true)) {
         Odmow(400, 'Błędne dane');
     }
 
+
     if ($akcja === 'login') {
         $login = $_POST['login'] ?? null;
         $haslo = $_POST['haslo'] ?? null;
+
 
         if (!is_string($login) || !is_string($haslo)) {
             Odmow(400, 'Błędne dane');
         }
 
-        if ($login === $adminLogin && password_verify($haslo, $adminHash)) {
+
+        try {
+            $stmt = PolaczenieAuth()->prepare(
+                'SELECT id, password_hash, session_version FROM admin_accounts WHERE login = :login'
+            );
+            $stmt->execute([':login' => $login]);
+            $konto = $stmt->fetch(PDO::FETCH_ASSOC);
+        } catch (PDOException $e) {
+            error_log($e->getMessage());
+            Odmow(500, 'Błąd serwera');
+        }
+
+
+        if ($konto !== false && password_verify($haslo, $konto['password_hash'])) {
             session_regenerate_id(true);
             $_SESSION['admin_zalogowany'] = true;
+            $_SESSION['admin_id'] = (int) $konto['id'];
+            $_SESSION['admin_wersja'] = (int) $konto['session_version'];
             $_SESSION['csrf_admin'] = bin2hex(random_bytes(32));
             header('Location: admin.php', true, 303);
             exit;
@@ -321,7 +446,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!Zalogowany()) {
             Odmow(403, 'Brak dostępu');
         }
-        unset($_SESSION['admin_zalogowany'], $_SESSION['csrf_admin']);
+        unset($_SESSION['admin_zalogowany'], $_SESSION['admin_id'], $_SESSION['admin_wersja'], $_SESSION['csrf_admin']);
         header('Location: admin.php', true, 303);
         exit;
     } else {
@@ -342,10 +467,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+
 $widok = $_GET['akcja'] ?? 'lista';
 if (!is_string($widok) || !in_array($widok, ['lista', 'nowa', 'edytuj', 'usun'], true)) {
     $widok = 'lista';
 }
+
 
 $wiadomosci = [
     'zapisano' => 'Zapisano zmiany.',

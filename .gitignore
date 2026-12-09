@@ -1,1 +1,5 @@
-cfg.php
+cfg_mail.php
+cfg_auth.php
+admin/cfg_admin.php
+vendor/
+.DS_Store

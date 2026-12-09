@@ -1,24 +1,31 @@
 <?php
 $projekt = 'sklep-demo';
-$wersja = 'v1.5';
+$wersja = 'v1.7';
+
 
 $kod = 200;
 $aktywny = null;
 $rekord = null;
+$kontakt = null;
 $menu = [];
+
 
 $idp = $_GET['idp'] ?? '';
 if ($idp === '') {
     $idp = 'glowna';
 }
 
+
 try {
     require_once __DIR__ . '/cfg.php';
     require_once __DIR__ . '/showpage.php';
+    require_once __DIR__ . '/contact.php';
+
 
     $zapytanieMenu = $pdo->prepare('SELECT alias, page_title FROM page_list WHERE status = 1 ORDER BY id');
     $zapytanieMenu->execute();
     $menu = $zapytanieMenu->fetchAll(PDO::FETCH_ASSOC);
+
 
     if (!is_string($idp) || preg_match('/^[a-z0-9-]{1,20}$/', $idp) !== 1) {
         $kod = 404;
@@ -28,6 +35,13 @@ try {
             $kod = 404;
         } else {
             $aktywny = $idp;
+            if ($idp === 'kontakt') {
+                session_start();
+                $kontakt = ObsluzKontakt();
+                if ($kontakt['kod'] !== 200) {
+                    $kod = $kontakt['kod'];
+                }
+            }
         }
     }
 } catch (Throwable $e) {
@@ -36,9 +50,12 @@ try {
     $rekord = null;
     $menu = [];
     $aktywny = null;
+    $kontakt = null;
 }
 
+
 http_response_code($kod);
+
 
 if ($kod === 404) {
     $tytul = 'Nie znaleziono strony';
@@ -71,6 +88,7 @@ if ($kod === 404) {
     <button type="button" id="theme-toggle" aria-pressed="false">Tryb ciemny</button>
   </header>
 
+
   <main>
 <?php if ($kod === 404) : ?>
     <h1>Nie znaleziono strony</h1>
@@ -82,8 +100,12 @@ if ($kod === 404) {
     <p><a href="index.php">Wróć do strony głównej</a></p>
 <?php else : ?>
 <?php echo $rekord['page_content']; ?>
+<?php if ($kontakt !== null) : ?>
+<?php PokazKontakt($kontakt); ?>
+<?php endif; ?>
 <?php endif; ?>
   </main>
+
 
   <footer>
     <p>Laboratorium 6, projekt: <?php echo htmlspecialchars($projekt, ENT_QUOTES, 'UTF-8'); ?>, wersja <?php echo htmlspecialchars($wersja, ENT_QUOTES, 'UTF-8'); ?></p>
