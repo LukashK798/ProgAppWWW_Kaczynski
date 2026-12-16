@@ -45,17 +45,87 @@ function TokenKontaktu(): string
     return $_SESSION['csrf_kontakt'];
 }
 
-function WyslijMailKontakt(string $email, string $temat, string $tresc): bool
+/**
+ * Sprawdza pola formularza kontaktowego.
+ *
+ * Wejście: e-mail, temat i treść jako napisy (jeszcze bez przycinania).
+ * Wynik: tablica z kluczami kod (200 lub 400), blad (komunikat albo pusty
+ * napis) oraz email, temat, tresc po przycięciu przez trim().
+ * Skutki uboczne: brak, funkcja nie używa sesji, bazy ani poczty.
+ */
+function SprawdzDaneKontaktu(string $email, string $temat, string $tresc): array
 {
-    $cfg = require __DIR__ . '/cfg_mail.php';
+    $wynik = [
+        'kod' => 200,
+        'blad' => '',
+        'email' => trim($email),
+        'temat' => trim($temat),
+        'tresc' => trim($tresc),
+    ];
 
-    $wiadomosc = "E-mail klienta: " . $email . "\n"
-        . "Temat klienta: " . $temat . "\n\n"
-        . $tresc;
+    $dlugoscTematu = mb_strlen($wynik['temat'], 'UTF-8');
+    $dlugoscTresci = mb_strlen($wynik['tresc'], 'UTF-8');
 
-    return WyslijMailSmtp($cfg['odbiorca_kontaktu'], 'Wiadomość z formularza kontaktowego', $wiadomosc, $email);
+    if (filter_var($wynik['email'], FILTER_VALIDATE_EMAIL) === false) {
+        $wynik['kod'] = 400;
+        $wynik['blad'] = 'Podaj poprawny adres e-mail.';
+    } elseif ($dlugoscTematu < 3 || $dlugoscTematu > 120) {
+        $wynik['kod'] = 400;
+        $wynik['blad'] = 'Temat musi mieć od 3 do 120 znaków.';
+    } elseif ($dlugoscTresci < 10 || $dlugoscTresci > 2000) {
+        $wynik['kod'] = 400;
+        $wynik['blad'] = 'Treść musi mieć od 10 do 2000 znaków.';
+    }
+
+    return $wynik;
 }
 
+/**
+ * Sprawdza dane kontaktu i wysyła wiadomość do odbiorcy z cfg_mail.php.
+ *
+ * Wejście: e-mail klienta, temat i treść jako napisy.
+ * Wynik: tablica jak z SprawdzDaneKontaktu(); kod 200 po wysyłce,
+ * 400 przy błędnych danych, 503 przy awarii SMTP.
+ * Skutek: przy poprawnych danych wysyła pocztę przez SMTP (e-mail klienta
+ * trafia tylko do Reply-To).
+ */
+function WyslijMailKontakt(string $email, string $temat, string $tresc): array
+{
+    $wynik = SprawdzDaneKontaktu($email, $temat, $tresc);
+    if ($wynik['kod'] !== 200) {
+        return $wynik;
+    }
+
+    $cfg = require __DIR__ . '/cfg_mail.php';
+
+    $wiadomosc = "E-mail klienta: " . $wynik['email'] . "\n"
+        . "Temat klienta: " . $wynik['temat'] . "\n\n"
+        . $wynik['tresc'];
+
+    $wyslano = WyslijMailSmtp(
+        $cfg['odbiorca_kontaktu'],
+        'Wiadomość z formularza kontaktowego',
+        $wiadomosc,
+        $wynik['email']
+    );
+
+    if (!$wyslano) {
+        $wynik['kod'] = 503;
+        $wynik['blad'] = 'Nie można teraz wysłać wiadomości. Spróbuj później.';
+    }
+
+    return $wynik;
+}
+
+/**
+ * Obsługuje żądanie strony kontaktu (GET i POST).
+ *
+ * Wejście: brak argumentów, dane z $_SERVER, $_POST i $_SESSION.
+ * Wynik: tablica stanu dla PokazKontakt() (kod, blad, email, temat, tresc,
+ * wyslano). Przy błędzie CSRF zwraca 403, przy limicie 429, przy złych
+ * danych 400, przy awarii SMTP 503.
+ * Skutek: po udanej wysyłce zapisuje czas w sesji i przekierowuje (303).
+ */
 function ObsluzKontakt(): array
 {
     $wynik = ['kod' => 200, 'blad' => '', 'email' => '', 'temat' => '', 'tresc' => '', 'wyslano' => false];
@@ -96,33 +166,14 @@ function ObsluzKontakt(): array
         return $wynik;
     }
 
-    $email = trim($email);
-    $temat = trim($temat);
-    $tresc = trim($tresc);
-    $wynik['email'] = $email;
-    $wynik['temat'] = $temat;
-    $wynik['tresc'] = $tresc;
+    $wyslanie = WyslijMailKontakt($email, $temat, $tresc);
+    $wynik['email'] = $wyslanie['email'];
+    $wynik['temat'] = $wyslanie['temat'];
+    $wynik['tresc'] = $wyslanie['tresc'];
 
-    $dlugoscTematu = mb_strlen($temat, 'UTF-8');
-    $dlugoscTresci = mb_strlen($tresc, 'UTF-8');
-    if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-        $wynik['kod'] = 400;
-        $wynik['blad'] = 'Podaj poprawny adres e-mail.';
-    } elseif ($dlugoscTematu < 3 || $dlugoscTematu > 120) {
-        $wynik['kod'] = 400;
-        $wynik['blad'] = 'Temat musi mieć od 3 do 120 znaków.';
-    } elseif ($dlugoscTresci < 10 || $dlugoscTresci > 2000) {
-        $wynik['kod'] = 400;
-        $wynik['blad'] = 'Treść musi mieć od 10 do 2000 znaków.';
-    }
-
-    if ($wynik['kod'] !== 200) {
-        return $wynik;
-    }
-
-    if (!WyslijMailKontakt($email, $temat, $tresc)) {
-        $wynik['kod'] = 503;
-        $wynik['blad'] = 'Nie można teraz wysłać wiadomości. Spróbuj później.';
+    if ($wyslanie['kod'] !== 200) {
+        $wynik['kod'] = $wyslanie['kod'];
+        $wynik['blad'] = $wyslanie['blad'];
 
         return $wynik;
     }
