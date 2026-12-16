@@ -125,7 +125,21 @@ Test potwierdzający działanie: próba 3 (kontakt i poczta) dla kontaktu oraz p
 
 ## Analiza zapytań (Zadanie 4)
 
-do uzupełnienia: trzy zapytania, liczba wierszy, wynik EXPLAIN (kolumna key).
+| Zapytanie | Wiersze | Co to zapewnia |
+|---|---|---|
+| Strona po aliasie (`PokazPodstrone()`): `SELECT id, page_title, page_content FROM page_list WHERE alias = :alias AND status = 1 LIMIT 1` | najwyżej 1 | Równość na kolumnie `alias` z kluczem unikalnym `uq_alias` wskazuje najwyżej jeden wiersz. `LIMIT 1` dodatkowo ogranicza wynik w odczycie. Warunek `status = 1` sprawia, że szkic nie jest widoczny. |
+| Menu (`index.php`): `SELECT alias, page_title FROM page_list WHERE status = 1 ORDER BY id` | wszystkie opublikowane strony | Celowo bez `LIMIT`, bo menu ma pokazać każdą opublikowaną stronę. Warunek `status = 1` wybiera opublikowane, a `ORDER BY id` (klucz główny) daje stałą kolejność. |
+| Zapis w CMS (`EdytujPodstrone()`): `UPDATE page_list SET page_title, page_content, status WHERE id = :id` oraz usunięcie (`UsunPodstrone()`): `DELETE FROM page_list WHERE id = :id` | najwyżej 1 | O wyborze rekordu decyduje `WHERE id = :id`. Kolumna `id` jest kluczem głównym, więc warunek wskazuje najwyżej jeden wiersz. Wcześniej `id` przechodzi przez `WalidujId()`, a rekord jest sprawdzany przez `PobierzStrone()`. |
+
+### EXPLAIN dla odczytu strony po aliasie
+
+Polecenie (baza `moja_strona_lab9`, alias istniejącej opublikowanej strony):
+
+`EXPLAIN SELECT id, page_title, page_content FROM page_list WHERE alias = 'filmy' AND status = 1 LIMIT 1;`
+
+Wynik: `type = const`, `possible_keys = uq_alias`, `key = uq_alias`, `key_len = 82`, `ref = const`, `rows = 1`.
+
+Baza wybrała indeks unikalny `uq_alias` na kolumnie `alias` (`SHOW INDEX` pokazuje też `PRIMARY` na `id`). Typ `const` oznacza, że przy porównaniu z wartością stałą po indeksie unikalnym baza czyta jeden wiersz, a oszacowanie `rows = 1` to potwierdza.
 
 ## Odpowiedzialność plików (Zadanie 5)
 
