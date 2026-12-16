@@ -143,6 +143,27 @@ Baza wybrała indeks unikalny `uq_alias` na kolumnie `alias` (`SHOW INDEX` pokaz
 
 ## Odpowiedzialność plików (Zadanie 5)
 
-do uzupełnienia: widok, dostęp do bazy, panel, wysyłka.
+Aplikacja rozdziela widok, logikę, konfigurację i dane.
+
+| Plik / katalog | Rola |
+|---|---|
+| `index.php` | Widok: szkielet strony, menu, ładowanie treści z bazy (`?idp=`) |
+| `showpage.php` | Pobranie i wyświetlenie treści podstrony |
+| `lab4.php` | Katalog produktów z filtrem (używa `includes/`) |
+| `contact.php` | Obsługa formularza kontaktowego i wysyłka maila |
+| `reset_hasla.php` | Reset hasła |
+| `status.php` | Kontrola stanu aplikacji |
+| `admin/admin.php` | Panel administratora |
+| `cfg.php`, `cfg_auth.php`, `cfg_mail.php`, `admin/cfg_admin.php` | Konfiguracja (baza, logowanie, poczta, admin); pliki lokalne, nieśledzone przez Git |
+| `*.example.php` | Szablony konfiguracji do skopiowania na własne pliki `cfg*.php` |
+| `includes/` | Wspólne elementy: `naglowek.php`, `produkty.php` |
+| `css/`, `js/`, `img/` | Style, skrypty i obrazy |
+| `sql/` | `schema.sql` (struktura), `seed.sql` (dane), `08_admin.sql` (administrator) |
+| `vendor/`, `composer.*` | Zależności (PHPMailer, HTMLPurifier) oraz jQuery |
+| `README.md`, `TESTY.md` | Dokumentacja i opis testów |
+
+### Usunięte pliki
+
+Katalog `html/` (4 statyczne pliki z wcześniejszych labów) został usunięty, bo nic się do niego nie odwoływało. Treść podstron jest w bazie danych.
 
 Testy: zobacz `TESTY.md`.
