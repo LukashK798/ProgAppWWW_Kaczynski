@@ -63,11 +63,65 @@ Dane testowe: kopia bazy `moja_strona_lab9` z lab8. Kody HTTP sprawdzone w panel
 
 ## Uporządkowanie kodu (Zadanie 2)
 
-do uzupełnienia: opis nowych i zmienionych funkcji, uzasadnienie wyboru zmian.
+Styl: w zmienianych plikach (`contact.php`, `admin/admin.php`) wcięcia mają 4 spacje, bez tabulatorów, każda instrukcja jest w osobnym wierszu, a klamra jednowierszowej deklaracji funkcji stoi w następnym wierszu (styl PHP-FIG).
+
+Zmiany w `contact.php`:
+
+- `SprawdzDaneKontaktu()` (nowa) przyjmuje e-mail, temat i treść jako argumenty. Zwraca przycięte dane oraz kod (200 lub 400) i komunikat błędu. Nie używa sesji, bazy ani poczty, więc da się ją sprawdzić samymi argumentami.
+- `WyslijMailKontakt()` wywołuje `SprawdzDaneKontaktu()`. Przy błędzie zwraca go bez wysyłania, przy poprawnych danych wysyła pocztę przez SMTP, a przy awarii SMTP zwraca 503. Zwraca teraz tablicę zamiast wartości `bool`.
+- `ObsluzKontakt()` zachowuje kontrolę CSRF, limit 30 s i sprawdzenie typów pól. Walidację i wysyłkę oddaje `WyslijMailKontakt()`.
+- `PokazKontakt()` i `PrzypomnijHaslo()` zostały bez zmian, reguły walidacji są te same.
+
+Zmiany w `admin/admin.php`:
+
+- Sprawdzanie stanu zalogowania i zgodności `session_version` jest już zebrane w jednej funkcji `Zalogowany()` (z labu 8). Wywołują ją wszystkie chronione zapisy i widoki panelu. `WyczyscLogowanie()` nie usuwa wyboru produktu z katalogu.
+- Zgodnie z poleceniem wskazano więc inne miejsce do poprawy. Ciąg „sprawdź id, pobierz stronę, przy braku zwróć 400 lub 404" powtarzał się trzy razy (`EdytujPodstrone()` w widoku GET oraz `UsunPodstrone()` w POST i GET). Wydzielono go do `PobierzStroneLubOdmow()`. Dzięki temu logika jest w jednym miejscu, a kody błędów nie mogą się rozjechać.
+- W części POST funkcji `EdytujPodstrone()` ciąg zostawiono, bo walidacja danych formularza musi tam stać między sprawdzeniem `id` a pobraniem rekordu (zmiana kolejności mogłaby zmienić kod błędu).
+
+Dokumentacja: PHPDoc mają `SprawdzDaneKontaktu()`, `WyslijMailKontakt()` (skutek: wysłanie poczty), `ObsluzKontakt()` i `PobierzStroneLubOdmow()`.
+
+Test potwierdzający działanie: próba 3 (kontakt i poczta) dla kontaktu oraz próba 5 (id=0 daje 400, nieistniejący id daje 404) dla panelu.
 
 ## Przepływ danych (Zadanie 3)
 
-do uzupełnienia: cztery żądania (odczyt podstrony, zapis edycji w CMS, formularz kontaktowy, ustawienie nowego hasła).
+### 1. Odczyt podstrony
+
+- Żądanie: GET `index.php?idp=filmy`.
+- Pole wejściowe: `idp` z `$_GET`. Pusty alias zamienia się na `glowna`.
+- Sprawdzenie: `index.php` wymaga napisu pasującego do `^[a-z0-9-]{1,20}$`. Potem `PokazPodstrone()` z `showpage.php` szuka rekordu.
+- Baza: `SELECT id, page_title, page_content FROM page_list WHERE alias = :alias AND status = 1 LIMIT 1` (prepare i execute). Menu: `SELECT alias, page_title FROM page_list WHERE status = 1 ORDER BY id`.
+- Sukces: 200 i strona z treścią. Błąd: zły format aliasu lub brak opublikowanego rekordu daje 404, wyjątek bazy daje 500 (szczegóły tylko w logu).
+
+### 2. Zapis edycji w CMS
+
+- Żądanie: POST `admin/admin.php`, pole `akcja=edytuj`.
+- Pola: `csrf`, `akcja`, `id`, `tytul`, `tresc`, `opublikowana`.
+- Sprawdzenie po kolei: `TokenPoprawny()` (403), lista dozwolonych akcji (400), `Zalogowany()` z kontrolą `session_version` (403), `WalidujId()` (400), `WalidujDaneStrony()` (tytuł 1–255 znaków, treść oczyszczona przez HTML Purifier, do 60000 znaków, `opublikowana` 0 lub 1; błąd 400), `PobierzStrone()` (404 przy braku rekordu), zakaz wyłączenia strony `glowna` (409).
+- Baza: `UPDATE page_list SET page_title, page_content, status WHERE id = :id` (jeden wiersz, wybrany przez klucz główny).
+- Sukces: 303 do `admin.php?msg=zapisano`. Błąd bazy: 500.
+
+### 3. Wysyłka formularza kontaktowego
+
+- Żądanie: POST `index.php?idp=kontakt`.
+- Pola: `csrf`, `email`, `temat`, `tresc`.
+- Sprawdzenie w `ObsluzKontakt()`: token CSRF zgodny z sesją (403), limit jednej próby na 30 s (429), pola muszą być tekstem (400). Potem `WyslijMailKontakt()` wywołuje `SprawdzDaneKontaktu()`: poprawny e-mail, temat 3–120 znaków, treść 10–2000 znaków (400).
+- Poczta: `WyslijMailSmtp()` wysyła wiadomość przez SMTP (Mailpit). Nadawca i odbiorca pochodzą z `cfg_mail.php`, a adres klienta służy tylko jako `Reply-To`. Baza nie jest używana.
+- Sukces: czas wysyłki trafia do sesji i następuje 303 do `index.php?idp=kontakt` z potwierdzeniem po GET. Awaria SMTP: 503 i ogólny komunikat.
+
+### 4. Ustawienie nowego hasła
+
+- Żądanie: POST `reset_hasla.php`.
+- Pola: `token` (64 znaki szesnastkowe), `csrf`, `haslo`, `haslo2`.
+- Sprawdzenie po kolei: format tokenu (400), CSRF (403), `KontoZTokenem()` sprawdza skrót tokenu i termin ważności (400), zgodność haseł (400), długość 12–72 bajty (400).
+- Baza: jeden `UPDATE admin_accounts SET password_hash, reset_token_hash = NULL, reset_expires_at = NULL, session_version = session_version + 1 WHERE id = :id AND reset_token_hash = :skrot AND reset_expires_at > UTC_TIMESTAMP()`. Zmiana jest udana tylko wtedy, gdy `rowCount()` wynosi 1.
+- Sukces: 303 do `admin/admin.php` (logowanie). Zużyty, zły lub wygasły kod: 400. Błąd bazy: 500.
+- Dlaczego GET nie zużywa kodu: samo otwarcie linku wykonuje tylko `SELECT` w `KontoZTokenem()`, czyli sprawdza, czy kod jest ważny, i pokazuje formularz. Kod jest unieważniany dopiero przez POST z tokenem CSRF i nowym hasłem. Dzięki temu skaner poczty lub podgląd linku nie zużyją kodu przed użytkownikiem.
+
+### Kontrola wejścia
+
+- Pola `$_GET` i `$_POST` są sprawdzane przed użyciem: obecność (`?? null`), typ (`is_string`), format (`preg_match`, `ctype_digit`, `FILTER_VALIDATE_EMAIL`) i zakres (długość, wartości 0 lub 1).
+- Alias i akcje panelu są dopuszczane tylko z listy lub wzorca. Pliki PHP są dołączane ze stałych ścieżek (`__DIR__`).
+- Zapytania używają `prepare()` i `execute()`. Zwykły tekst w HTML jest kodowany przez `htmlspecialchars()`, a treść HTML z CMS oczyszcza HTML Purifier.
 
 ## Analiza zapytań (Zadanie 4)
 

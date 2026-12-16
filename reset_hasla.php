@@ -99,6 +99,11 @@ if (!$tokenOk && (isset($_GET['token']) || isset($_POST['token']))) {
         $stan = ['kod' => 400, 'blad' => 'Link jest nieprawidłowy lub wygasł.'];
         $tryb = 'wygasl';
     }
+
+    // GET tylko sprawdza ważność kodu (SELECT) i pokazuje formularz.
+    // Kod zużywa dopiero POST z tokenem CSRF i nowym hasłem (jeden UPDATE),
+    // dzięki czemu otwarcie linku (np. przez skaner poczty) go nie unieważni.
+    
 } elseif (!empty($_SESSION['reset_potwierdzenie'])) {
     unset($_SESSION['reset_potwierdzenie']);
     $wyslano = true;
