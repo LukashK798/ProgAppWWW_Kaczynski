@@ -1,6 +1,6 @@
 <?php
 $projekt = 'sklep-demo';
-$wersja = 'v1.7';
+$wersja = 'v1.8';
 
 
 $kod = 200;
