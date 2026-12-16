@@ -49,3 +49,15 @@ Projekt sklepu z CMS. Klient wysyła zapytanie ze strony Kontakt, a administrato
 - Lokalne pliki konfiguracyjne są wykluczone z Git.
 
 Testy: zobacz `TESTY.md`.
+
+## Lab 9: próby przed zmianami (stan wyjściowy)
+
+Dane testowe: kopia bazy moja_strona_lab9 z lab8. Wszystkie próby wykonane przed refaktoryzacją.
+
+| Próba | Kroki | Oczekiwany wynik | Wynik | Różnica i przyczyna |
+|---|---|---|---|---|
+| 1. Widoki i katalog | Strona główna, Filmy, style, AJAX do status.php, nieznany alias, filtr w katalogu | Strony działają, nieznany alias daje 404, filtr zapamiętany | Zgodny: kody 200, nieznany alias 404, filtr zapamiętany | Brak |
+| 2. Edycja i dostęp do CMS | Zapis szkicu, menu przed i po publikacji, wylogowanie, ten sam adres edycji | Strona w menu po publikacji, po wylogowaniu brak formularza | Zgodny | Brak |
+| 3. Kontakt i poczta | Poprawne zgłoszenie, odświeżenie, wyłączony Mailpit | 303 i jedna wiadomość, odświeżenie nie ponawia wysyłki, bez Mailpit 503 | Zgodny: 303, 1 wiadomość, 503 | Brak |
+| 4. Reset hasła i sesja | Reset w drugim profilu, ponowne użycie linku, odświeżenie panelu w pierwszym profilu | Użyty link 400, nowe hasło działa, dostęp do panelu znika, wybór w katalogu zostaje | Zgodny po poprawce konfiguracji | adres_bazowy w cfg_mail.php wskazywał na lab8, więc link z maila prowadził do lab8. Zmieniłem na lab9. |
+| 5. Błąd danych przy edycji | Adres edycji z id=0 w zalogowanym panelu | 400, treści w bazie bez zmian | Zgodny: 400, treść bez zmian | Brak |

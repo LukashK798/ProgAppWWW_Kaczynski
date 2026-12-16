@@ -3,3 +3,10 @@ cfg_auth.php
 admin/cfg_admin.php
 vendor/
 .DS_Store
+cfg.php
+*.log
+logs/
+*_dane.sql
+*_dump.sql
+mailpit-data/
+mailpit.db
